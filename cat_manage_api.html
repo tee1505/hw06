@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>จัดการข้อมูลแมวยอดนิยม</title>
+  <style>
+    :root{
+      --bg:#f4f5fb;
+      --card:#ffffff;
+      --text:#0f172a;
+      --muted:#64748b;
+      --border:#e5e7eb;
+      --primary:#4f46e5;
+      --danger:#ef4444;
+      --okbg:#dcfce7;
+      --ok:#166534;
+      --shadow:0 12px 30px rgba(0,0,0,.08);
+      --radius:16px;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--text)}
+    .wrap{max-width:980px;margin:22px auto;padding:0 16px}
+    .topbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .title{display:flex;gap:10px;align-items:center;font-weight:900;font-size:26px}
+    .title .cat{font-size:28px}
+    .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:12px;border:1px solid var(--border);background:#fff;color:var(--text);cursor:pointer;text-decoration:none;font-weight:700}
+    .btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
+    .btn-danger{border-color:var(--danger);color:var(--danger);background:#fff}
+    .btn-ghost{background:transparent}
+    .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+    .pill{padding:10px 14px;border-radius:999px;border:1px solid var(--border);background:#fff;cursor:pointer;font-weight:800}
+    .pill.active{background:var(--primary);border-color:var(--primary);color:#fff}
+    .search{flex:1;min-width:220px;display:flex;gap:10px}
+    input{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:#fff}
+    .state{margin-top:10px;color:var(--muted);font-size:13px}
+    .table{margin-top:14px;background:#fff;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+    .head,.row{display:grid;grid-template-columns:110px 1fr 120px 220px;gap:14px;padding:14px 16px;align-items:center}
+    .head{background:#f8fafc;font-weight:900}
+    .row{border-top:1px solid var(--border)}
+    .info{display:flex;gap:12px;align-items:flex-start}
+    .thumb{width:78px;height:78px;border-radius:14px;object-fit:cover;border:1px solid var(--border);background:#f1f5f9}
+    .names{font-weight:900}
+    .sub{color:var(--muted);font-size:12px;margin-top:2px}
+    .desc{color:var(--muted);font-size:13px;margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .badge{display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:999px;font-weight:900;font-size:12px;width:max-content}
+    .badge.show{background:var(--okbg);color:var(--ok)}
+    .badge.hide{background:#e2e8f0;color:#334155}
+    .actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+    .empty{padding:18px;background:#fff;border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);margin-top:14px;color:var(--muted)}
+    @media (max-width:780px){
+      .head{display:none}
+      .row{grid-template-columns:1fr;gap:10px}
+      .actions{justify-content:flex-start}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="title"><span class="cat">🐱</span> จัดการข้อมูลแมวยอดนิยม</div>
+      <a class="btn btn-primary" href="cat_form_api.html">+ เพิ่มรายการใหม่</a>
+      <a class="btn btn-ghost" href="cat_front_api.html" style="margin-left:auto">ดูหน้า Front-end</a>
+    </div>
+
+    <div class="filters">
+      <button class="pill active" id="tabAll">ทั้งหมด</button>
+      <button class="pill" id="tabShow">แสดงผล</button>
+      <button class="pill" id="tabHide">ซ่อน</button>
+
+      <div class="search">
+        <input id="q" placeholder="ค้นหา..." />
+        <button class="btn" id="doSearch">ค้นหา</button>
+        <button class="btn" id="reset">ล้าง</button>
+      </div>
+    </div>
+
+    <div class="state" id="state"></div>
+    <div id="list"></div>
+  </div>
+
+<script>
+const API_URL = "./cat.php";
+let scope="all"; // all|visible|hidden
+
+function esc(s){return (s??"").toString().replace(/[&<>"']/g, m=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;" }[m]));}
+function clip(s,n=140){ s=(s??"").toString(); return s.length>n ? s.slice(0,n)+"..." : s; }
+
+function setActive(tab){
+  document.querySelectorAll(".pill").forEach(x=>x.classList.remove("active"));
+  tab.classList.add("active");
+}
+
+function buildUrl(){
+  const u=new URL(API_URL, location.href);
+  const q=document.getElementById("q").value.trim();
+  if(q) u.searchParams.set("q", q);
+  u.searchParams.set("scope", scope);
+  return u.toString();
+}
+
+async function load(){
+  const state=document.getElementById("state");
+  const list=document.getElementById("list");
+  state.textContent="กำลังโหลด...";
+  list.innerHTML="";
+  const res=await fetch(buildUrl(), { cache:"no-store" });
+  const j=await res.json().catch(()=>null);
+  if(!j || !j.ok){ state.textContent="โหลดไม่สำเร็จ: "+(j?.message||res.status); return; }
+
+  const rows=j.data||[];
+  state.textContent=`ทั้งหมด ${rows.length} รายการ`;
+  if(!rows.length){
+    list.innerHTML=`<div class="empty">ยังไม่มีข้อมูล</div>`;
+    return;
+  }
+
+  list.innerHTML = `
+    <div class="table">
+      <div class="head">
+        <div>รูป</div>
+        <div>ชื่อ</div>
+        <div>สถานะ</div>
+        <div style="text-align:right">จัดการ</div>
+      </div>
+      ${rows.map(r=>{
+        const show = (r.is_visible==1 || r.is_visible==="1" || r.is_visible===true);
+        const img = r.image_url ? `<img class="thumb" src="${esc(r.image_url)}?t=${Date.now()}" alt="">` : `<div class="thumb"></div>`;
+        return `
+          <div class="row">
+            <div>${img}</div>
+            <div class="info">
+              <div style="flex:1">
+                <div class="names">${esc(r.name_th||"")}${r.name_en?` <span class="sub">(${esc(r.name_en)})</span>`:""}</div>
+                <div class="desc">${esc(clip(r.description||""))}</div>
+                <div class="sub">ID: ${r.id}</div>
+              </div>
+            </div>
+            <div>
+              <span class="badge ${show?"show":"hide"}">${show?"แสดง":"ซ่อน"}</span>
+            </div>
+            <div class="actions">
+              <a class="btn" href="cat_form_api.html?id=${r.id}">แก้ไข</a>
+              <button class="btn" onclick="toggleVisible(${r.id}, ${show?0:1})">${show?"ซ่อน":"แสดงผล"}</button>
+              <button class="btn btn-danger" onclick="delRow(${r.id})">ลบ</button>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+async function toggleVisible(id, is_visible){
+  const res=await fetch(API_URL, {
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ action:"toggle", id, is_visible })
+  });
+  const j=await res.json().catch(()=>null);
+  if(!j || !j.ok){
+    alert("เปลี่ยนสถานะไม่สำเร็จ: " + (j?.message || res.status));
+    return;
+  }
+  load();
+}
+
+async function delRow(id){
+  if(!confirm("ลบรายการนี้ถาวร ใช่ไหม?")) return;
+  const res=await fetch(API_URL, {
+    method:"DELETE",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ id })
+  });
+  const j=await res.json().catch(()=>null);
+  if(!j || !j.ok){
+    alert("ลบไม่สำเร็จ: " + (j?.message || res.status));
+    return;
+  }
+  load();
+}
+
+document.getElementById("tabAll").addEventListener("click", ()=>{ scope="all"; setActive(tabAll); load(); });
+document.getElementById("tabShow").addEventListener("click", ()=>{ scope="visible"; setActive(tabShow); load(); });
+document.getElementById("tabHide").addEventListener("click", ()=>{ scope="hidden"; setActive(tabHide); load(); });
+
+document.getElementById("doSearch").addEventListener("click", load);
+document.getElementById("q").addEventListener("keydown", e=>{ if(e.key==="Enter") load(); });
+document.getElementById("reset").addEventListener("click", ()=>{ document.getElementById("q").value=""; load(); });
+
+load();
+</script>
+</body>
+</html>

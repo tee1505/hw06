@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>เพิ่ม/แก้ไข แมวยอดนิยม</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;background:#f5f6fb;margin:0}
+    .box{max-width:760px;margin:26px auto;background:#fff;padding:22px;border-radius:16px;box-shadow:0 12px 30px rgba(0,0,0,.08)}
+    h2{margin:0 0 8px}
+    .muted{color:#6b7280;font-size:12px}
+    label{display:block;margin-top:12px;font-weight:900}
+    input,textarea{width:100%;padding:10px 12px;margin-top:6px;box-sizing:border-box;border:1px solid #d1d5db;border-radius:12px}
+    textarea{min-height:110px;resize:vertical}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .btn{width:100%;padding:12px;border:none;border-radius:12px;background:#4f46e5;color:#fff;cursor:pointer;font-weight:900;margin-top:14px}
+    .btn[disabled]{opacity:.65;cursor:not-allowed}
+    .btn2{display:block;text-align:center;margin-top:10px;padding:10px;border:1px solid #d1d5db;border-radius:12px;text-decoration:none;color:#111;font-weight:800}
+    .inline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .preview{margin-top:10px}
+    img{max-width:260px;border-radius:14px;border:1px solid #eee}
+    .check{display:flex;align-items:center;gap:10px;margin-top:12px}
+    .check input{width:auto;margin:0}
+    @media (max-width:720px){ .row{grid-template-columns:1fr} }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2 id="title">🐱 เพิ่มข้อมูลแมวยอดนิยม</h2>
+    <div class="muted" id="state"></div>
+
+    <form id="f">
+      <input type="hidden" id="id" value="0" />
+
+      <div class="row">
+        <div>
+          <label>ชื่อภาษาไทย *</label>
+          <input id="name_th" required placeholder="เช่น แมวโคราช" />
+        </div>
+        <div>
+          <label>ชื่อภาษาอังกฤษ</label>
+          <input id="name_en" placeholder="เช่น Korat" />
+        </div>
+      </div>
+
+      <label>คำอธิบาย</label>
+      <textarea id="description" placeholder="เขียนคำอธิบายสั้น ๆ..."></textarea>
+
+      <label>ลักษณะนิสัย (ถ้ามี)</label>
+      <textarea id="traits" placeholder="เช่น ขี้เล่น ฉลาด รักเจ้าของ..."></textarea>
+
+      <label>วิธีดูแล (ถ้ามี)</label>
+      <textarea id="care" placeholder="เช่น แปรงขน, อาหาร, วัคซีน..."></textarea>
+
+      <label>รูปแมว</label>
+      <div class="inline">
+        <input id="image_url" placeholder="วางลิงก์รูป (ถ้าไม่อัปโหลดไฟล์)" />
+        <span class="muted">หรือ</span>
+        <input id="image_file" type="file" accept="image/*" />
+      </div>
+      <div class="muted">
+        อัปโหลดรองรับ jpg/png/webp (ไม่เกิน 3MB) — ถ้าเลือกไฟล์ ระบบจะเก็บรูปลง DB และสร้างลิงก์รูปให้เอง
+      </div>
+
+      <div class="preview" id="preview"></div>
+
+      <div class="check">
+        <input id="is_visible" type="checkbox" checked />
+        <label for="is_visible" style="margin:0;font-weight:900">แสดงผล</label>
+      </div>
+
+      <button class="btn" id="btnSave" type="submit">บันทึก</button>
+      <a class="btn2" href="cat_manage_api.html">← กลับหน้าแอดมิน</a>
+    </form>
+  </div>
+
+<script>
+const API_URL = "./cat.php";
+const qs = new URLSearchParams(location.search);
+const editId = Number(qs.get("id")||0);
+
+function esc(s){return (s??"").toString().replace(/[&<>"']/g, m=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;" }[m]));}
+function setPreview(url){
+  const box=document.getElementById("preview");
+  if(!url){ box.innerHTML=""; return; }
+  box.innerHTML = `<div class="muted">พรีวิวรูป</div><img src="${esc(url)}" alt="">`;
+}
+function setBusy(isBusy, msg){
+  const btn=document.getElementById("btnSave");
+  btn.disabled = isBusy;
+  document.getElementById("state").textContent = msg || "";
+}
+
+document.getElementById("image_url").addEventListener("input", (e)=>setPreview(e.target.value.trim()));
+document.getElementById("image_file").addEventListener("change", (e)=>{
+  const f=e.target.files?.[0];
+  if(!f){ return; }
+  setPreview(URL.createObjectURL(f));
+});
+
+async function loadOne(id){
+  setBusy(true, "กำลังโหลดข้อมูล...");
+  const res=await fetch(`${API_URL}?id=${id}&scope=all`, { cache:"no-store" });
+  const j=await res.json().catch(()=>null);
+  if(!j || !j.ok){
+    setBusy(false, "โหลดไม่สำเร็จ: "+(j?.message||res.status));
+    return;
+  }
+  const r=j.data;
+
+  document.getElementById("id").value = r.id;
+  document.getElementById("name_th").value = r.name_th||"";
+  document.getElementById("name_en").value = r.name_en||"";
+  document.getElementById("description").value = r.description||"";
+  document.getElementById("traits").value = r.traits||"";
+  document.getElementById("care").value = r.care||"";
+  document.getElementById("image_url").value = r.image_url||"";
+  setPreview(r.image_url||"");
+
+  document.getElementById("is_visible").checked = (r.is_visible==1 || r.is_visible==="1" || r.is_visible===true);
+
+  document.getElementById("title").textContent="🐱 แก้ไขข้อมูล (ID: "+r.id+")";
+  setBusy(false, "พร้อมแก้ไข");
+}
+
+async function apiCreate({name_th,name_en,description,traits,care,image_url,is_visible,file}){
+  if(file){
+    const fd=new FormData();
+    fd.append("name_th", name_th);
+    fd.append("name_en", name_en);
+    fd.append("description", description);
+    fd.append("traits", traits);
+    fd.append("care", care);
+    fd.append("is_visible", String(is_visible));
+    if(image_url) fd.append("image_url", image_url);
+    fd.append("image_file", file);
+
+    const res=await fetch(API_URL,{ method:"POST", body: fd });
+    const j=await res.json().catch(()=>null);
+    if(!j || !j.ok) throw new Error(j?.message || ("HTTP "+res.status));
+    return j.data;
+  }
+
+  const res=await fetch(API_URL,{
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ name_th, name_en, description, traits, care, image_url: image_url||null, is_visible })
+  });
+  const j=await res.json().catch(()=>null);
+  if(!j || !j.ok) throw new Error(j?.message || ("HTTP "+res.status));
+  return j.data;
+}
+
+async function apiUpdateText({id,name_th,name_en,description,traits,care,image_url,is_visible}){
+  const res=await fetch(API_URL,{
+    method:"PUT",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ id, name_th, name_en, description, traits, care, image_url, is_visible })
+  });
+  const j=await res.json().catch(()=>null);
+  if(!j || !j.ok) throw new Error(j?.message || ("HTTP "+res.status));
+  return j.data;
+}
+
+async function apiUpdateImage({id,file}){
+  const fd=new FormData();
+  fd.append("action","update_image");
+  fd.append("id", String(id));
+  fd.append("image_file", file);
+
+  const res=await fetch(API_URL,{ method:"POST", body: fd });
+  const j=await res.json().catch(()=>null);
+  if(!j || !j.ok) throw new Error(j?.message || ("HTTP "+res.status));
+  return j.data;
+}
+
+document.getElementById("f").addEventListener("submit", async (e)=>{
+  e.preventDefault();
+
+  const id=Number(document.getElementById("id").value||0);
+
+  const name_th=document.getElementById("name_th").value.trim();
+  const name_en=document.getElementById("name_en").value.trim();
+  const description=document.getElementById("description").value.trim();
+  const traits=document.getElementById("traits").value.trim();
+  const care=document.getElementById("care").value.trim();
+  const image_url=document.getElementById("image_url").value.trim();
+  const file=document.getElementById("image_file").files?.[0];
+  const is_visible=document.getElementById("is_visible").checked ? 1 : 0;
+
+  if(!name_th){ alert("กรอกชื่อภาษาไทย"); return; }
+
+  try{
+    setBusy(true, "กำลังบันทึก...");
+
+    if(id===0){
+      const out = await apiCreate({name_th,name_en,description,traits,care,image_url,is_visible,file});
+      alert("เพิ่มสำเร็จ (ID: "+out.id+")");
+      location.href="cat_manage_api.html";
+      return;
+    }
+
+    // ถ้าแก้ไขแล้วเลือกไฟล์ -> อัปเดตรูปก่อน
+    if(file){
+      setBusy(true, "กำลังอัปโหลดรูป...");
+      await apiUpdateImage({id, file});
+    }
+
+    setBusy(true, "กำลังบันทึกข้อมูล...");
+    await apiUpdateText({id,name_th,name_en,description,traits,care,image_url,is_visible});
+
+    alert("บันทึกสำเร็จ");
+    location.href="cat_manage_api.html";
+
+  }catch(err){
+    console.error(err);
+    setBusy(false, "บันทึกไม่สำเร็จ");
+    alert("บันทึกไม่สำเร็จ: "+(err?.message||err));
+  }
+});
+
+if(editId>0){ loadOne(editId); }
+</script>
+</body>
+</html>
